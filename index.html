@@ -39,6 +39,7 @@
   #winCard { background:#120607; border:2px solid #e01b24; padding:28px 34px; text-align:center; box-shadow:0 0 40px rgba(224,27,36,.5); max-width:90vw; }
   #winCard .grade { font-size:64px; color:#e01b24; text-shadow:0 0 20px rgba(224,27,36,.8); }
   #winCard p { margin:8px 0; font-size:14px; }
+#board{touch-action:none;-webkit-user-select:none;user-select:none}body{overscroll-behavior:none}
 </style>
 </head>
 <body>
@@ -190,12 +191,14 @@ document.addEventListener("keydown",e=>{
 });
 document.querySelectorAll("#dpad button").forEach(b=>b.addEventListener("click",()=>{ const [dx,dy]=b.dataset.dir.split(",").map(Number); move(dx,dy); }));
 let ts=null;
-document.addEventListener("touchstart",e=>{ ts=e.touches[0]; },{passive:true});
-document.addEventListener("touchend",e=>{
+const boardEl=document.getElementById("board");
+boardEl.addEventListener("touchstart",e=>{ ts=e.touches[0]; e.preventDefault(); },{passive:false});
+boardEl.addEventListener("touchmove",e=>{ e.preventDefault(); },{passive:false});
+boardEl.addEventListener("touchend",e=>{ e.preventDefault();
   if(!ts) return; const t=e.changedTouches[0], dx=t.clientX-ts.clientX, dy=t.clientY-ts.clientY;
   if(Math.max(Math.abs(dx),Math.abs(dy))>24){ if(Math.abs(dx)>Math.abs(dy)) move(dx>0?1:-1,0); else move(0,dy>0?1:-1); }
   ts=null;
-},{passive:true});
+},{passive:false});
 $("undoBtn").onclick=undo; $("restartBtn").onclick=restart;
 $("prevBtn").onclick=()=>{ if(cur>0) loadLevel(cur-1); };
 $("nextBtn").onclick=()=>{ if(cur<LEVELS.length-1 && cur<(progress.unlocked||0)) loadLevel(cur+1); };
