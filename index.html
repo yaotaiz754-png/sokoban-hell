@@ -30,8 +30,8 @@
   button:disabled { opacity:.35; }
   #dpad { display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(3,56px); gap:4px; margin-top:10px; }
   #dpad button { font-size:20px; padding:0; }
-  #levels { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:14px; max-width:520px; }
-  #levels button { padding:6px 10px; font-size:12px; }
+  #levels { display:grid; grid-template-columns:repeat(10,1fr); gap:5px; margin-top:14px; width:min(96vw,520px); max-height:168px; overflow-y:auto; padding:6px; border:1px solid #3a0d10; border-radius:8px; background:#0d0506; scrollbar-width:thin; scrollbar-color:#7a1218 #0d0506; }
+  #levels button { padding:6px 2px; font-size:12px; min-width:0; }
   #levels button.cur { background:#7a1218; color:#fff; }
   #levels button.done { border-color:#e01b24; color:#ff8080; }
   .rules { max-width:520px; font-size:12px; color:#9a8282; line-height:1.7; margin-top:16px; border-top:1px solid #33100f; padding-top:10px; }
@@ -40,6 +40,19 @@
   #winCard .grade { font-size:64px; color:#e01b24; text-shadow:0 0 20px rgba(224,27,36,.8); }
   #winCard p { margin:8px 0; font-size:14px; }
 #board{touch-action:none;-webkit-user-select:none;user-select:none}body{overscroll-behavior:none}
+@media (orientation:landscape) and (max-height:600px){
+  body{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto auto auto auto 1fr;column-gap:14px;align-items:start;padding:8px 12px}
+  h1{grid-column:1/3;font-size:18px;margin:2px 0}
+  .sub{display:none}
+  #levelName{grid-column:1/3;margin:2px 0;font-size:15px}
+  #boardWrap{grid-row:3/8;grid-column:1}
+  #hud{grid-column:2;justify-content:flex-start}
+  #msg{grid-column:2}
+  .btns{grid-column:2;justify-content:flex-start}
+  #dpad{grid-column:2;justify-content:start;margin:4px 0}
+  #levels{grid-column:2;max-height:110px}
+  .rules{grid-column:1/3}
+}
 </style>
 </head>
 <body>
@@ -58,6 +71,8 @@
 <div id="msg"></div>
 <div class="btns">
   <button id="undoBtn">撤销</button>
+  <button id="sndBtn">♪ 音效开</button>
+  <button id="rotBtn">⛶ 横屏</button>
   <button id="restartBtn">重开（死亡+1）</button>
   <button id="prevBtn">上一关</button>
   <button id="nextBtn">下一关</button>
@@ -105,7 +120,7 @@ function loadLevel(i){
 function render(){
   const rows=LEVELS[cur].map.trim().split("\n");
   const W=Math.max(...rows.map(r=>r.length)), H=rows.length;
-  const cs=Math.max(20, Math.min(38, Math.floor(Math.min(window.innerWidth-40,520)/W)));
+  const land=window.innerWidth>window.innerHeight&&window.innerHeight<600; const cs=Math.max(10, Math.min(44, Math.floor(land?Math.min((window.innerHeight-110)/H,(window.innerWidth*.58)/W):Math.min(window.innerWidth-40,520)/W)));
   document.documentElement.style.setProperty("--cs",cs+"px");
   const b=$("board"); b.style.gridTemplateColumns="repeat("+W+","+cs+"px)"; b.innerHTML="";
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){
@@ -123,19 +138,35 @@ function render(){
   $("undoBtn").disabled = undosLeft<=0 || history.length===0;
 }
 function startTimer(){ if(started) return; started=true; timer=setInterval(()=>{ seconds++; $("time").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"); },1000); }
+// ---- SFX (WebAudio synth) ----
+let AC=null, sndOn=true;
+function ac(){ if(!AC) AC=new (window.AudioContext||window.webkitAudioContext)(); if(AC.state==="suspended") AC.resume(); return AC; }
+function tone(f,t0,dur,type,vol,slide){ if(!sndOn) return; const c=ac(),o=c.createOscillator(),g=c.createGain(); o.type=type||"sine"; o.frequency.setValueAtTime(f,c.currentTime+t0); if(slide) o.frequency.exponentialRampToValueAtTime(slide,c.currentTime+t0+dur); g.gain.setValueAtTime(vol||.15,c.currentTime+t0); g.gain.exponentialRampToValueAtTime(.001,c.currentTime+t0+dur); o.connect(g); g.connect(c.destination); o.start(c.currentTime+t0); o.stop(c.currentTime+t0+dur+.02); }
+function noise(t0,dur,vol,fq){ if(!sndOn) return; const c=ac(),len=c.sampleRate*dur,buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0); for(let i=0;i<len;i++) d[i]=(Math.random()*2-1)*(1-i/len); const s=c.createBufferSource(); s.buffer=buf; const f=c.createBiquadFilter(); f.type="lowpass"; f.frequency.value=fq||800; const g=c.createGain(); g.gain.value=vol||.2; s.connect(f); f.connect(g); g.connect(c.destination); s.start(c.currentTime+t0); }
+const SFX={
+  step(){ noise(0,.05,.05,600); },
+  push(){ noise(0,.14,.16,350); tone(70,0,.12,"sine",.1,50); },
+  blocked(){ tone(110,0,.09,"square",.05,80); },
+  onGoal(){ tone(880,0,.12,"sine",.12); tone(1318,.07,.18,"sine",.1); },
+  dead(){ tone(196,0,.25,"sawtooth",.09,98); tone(147,.05,.3,"sawtooth",.07,73); },
+  win(){ [523,659,784,1046].forEach((f,i)=>tone(f,i*.09,.22,"triangle",.14)); tone(1318,.38,.4,"triangle",.12); },
+  click(){ tone(660,0,.05,"triangle",.07); },
+  undo(){ tone(440,0,.08,"triangle",.08,330); }
+};
 function move(dx,dy){
   const nx=player.x+dx, ny=player.y+dy, nk=key(nx,ny);
-  if(walls.has(nk)) return;
+  if(walls.has(nk)){ SFX.blocked(); return; }
   let pushed=false;
   if(boxes.has(nk)){
     const bx=nx+dx, by=ny+dy, bk=key(bx,by);
-    if(walls.has(bk)||boxes.has(bk)) { $("msg").textContent="推不动。地狱不会同情你。"; return; }
+    if(walls.has(bk)||boxes.has(bk)) { $("msg").textContent="推不动。地狱不会同情你。"; SFX.blocked(); return; }
     history.push({player:{...player}, boxes:new Set(boxes), moves, pushes});
     boxes.delete(nk); boxes.add(bk); pushed=true; pushes++;
   } else {
     history.push({player:{...player}, boxes:new Set(boxes), moves, pushes});
   }
   player={x:nx,y:ny}; moves++; startTimer(); render();
+  if(pushed){ SFX.push(); if(goals.has(key(nx+dx,ny+dy))) SFX.onGoal(); } else SFX.step();
   if([...goals].every(g=>boxes.has(g))) win();
   else if(pushed) checkDead();
 }
@@ -145,7 +176,7 @@ function checkDead(){
     if(goals.has(bk)) continue;
     const [x,y]=bk.split(",").map(Number);
     const up=walls.has(key(x,y-1)), dn=walls.has(key(x,y+1)), lf=walls.has(key(x-1,y)), rt=walls.has(key(x+1,y));
-    if((up||dn)&&(lf||rt)){ $("msg").textContent="⚠ 有箱子卡死在角落！撤销或重开吧。"; return; }
+    if((up||dn)&&(lf||rt)){ $("msg").textContent="⚠ 有箱子卡死在角落！撤销或重开吧。"; SFX.dead(); return; }
   }
 }
 function win(){
@@ -159,7 +190,7 @@ function win(){
   localStorage.setItem("sokoban-hell",JSON.stringify(progress));
   $("grade").textContent=grade;
   $("winStats").textContent="推箱 "+pushes+"（地狱标准 "+par+"）· 步数 "+moves+" · 用时 "+$("time").textContent+" · 死亡 "+(progress.deaths||0);
-  $("winOverlay").style.display="flex";
+  SFX.win(); $("winOverlay").style.display="flex";
   renderLevels();
 }
 function undo(){
@@ -181,6 +212,7 @@ function renderLevels(){
     b.disabled=!unlocked;
     b.onclick=()=>loadLevel(i);
     c.appendChild(b);
+    if(i===cur) setTimeout(()=>b.scrollIntoView({block:"nearest"}),0);
   });
 }
 document.addEventListener("keydown",e=>{
@@ -199,7 +231,8 @@ boardEl.addEventListener("touchend",e=>{ e.preventDefault();
   if(Math.max(Math.abs(dx),Math.abs(dy))>24){ if(Math.abs(dx)>Math.abs(dy)) move(dx>0?1:-1,0); else move(0,dy>0?1:-1); }
   ts=null;
 },{passive:false});
-$("undoBtn").onclick=undo; $("restartBtn").onclick=restart;
+$("undoBtn").onclick=()=>{ SFX.undo(); undo(); }; $("sndBtn").onclick=()=>{ sndOn=!sndOn; $("sndBtn").textContent=sndOn?"♪ 音效开":"♪ 音效关"; if(sndOn) SFX.click(); };
+$("rotBtn").onclick=async()=>{ SFX.click(); try{ if(document.fullscreenElement){ await document.exitFullscreen(); } else { await document.documentElement.requestFullscreen(); if(screen.orientation&&screen.orientation.lock){ try{ await screen.orientation.lock("landscape"); }catch(e){} } } }catch(e){} render(); }; $("restartBtn").onclick=restart;
 $("prevBtn").onclick=()=>{ if(cur>0) loadLevel(cur-1); };
 $("nextBtn").onclick=()=>{ if(cur<LEVELS.length-1 && cur<(progress.unlocked||0)) loadLevel(cur+1); };
 $("winNext").onclick=()=>{ $("winOverlay").style.display="none"; if(cur<LEVELS.length-1) loadLevel(cur+1); };
