@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>推箱子 · 地狱难度</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { background:#050505; color:#d8d0d0; font-family:"Courier New",monospace; min-height:100vh; display:flex; flex-direction:column; align-items:center; padding:14px 10px 30px; background-image:radial-gradient(ellipse at 50% 0%, #1a0505 0%, #050505 60%); }
+  h1 { color:#e01b24; font-size:26px; letter-spacing:4px; text-shadow:0 0 12px rgba(224,27,36,.55), 0 0 40px rgba(224,27,36,.25); animation:flicker 4s infinite; }
+  @keyframes flicker { 0%,100%{opacity:1} 92%{opacity:1} 93%{opacity:.4} 94%{opacity:1} 96%{opacity:.6} 97%{opacity:1} }
+  .sub { color:#8a6d6d; font-size:12px; letter-spacing:2px; margin:4px 0 12px; }
+  #levelName { font-size:18px; color:#ffb3b3; letter-spacing:2px; margin-bottom:8px; }
+  #hud { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; font-size:13px; margin-bottom:10px; }
+  #hud b { color:#ff4650; font-size:15px; }
+  #boardWrap { border:2px solid #4a0d10; box-shadow:0 0 24px rgba(179,0,27,.35), inset 0 0 30px rgba(0,0,0,.8); background:#0a0606; padding:6px; }
+  #board { display:grid; gap:0; }
+  .cell { width:var(--cs); height:var(--cs); display:flex; align-items:center; justify-content:center; font-size:calc(var(--cs)*.62); position:relative; }
+  .wall { background:linear-gradient(135deg,#3a2a2a,#1c1212); box-shadow:inset 0 0 0 1px #000; }
+  .floor { background:#14100f; }
+  .goal { background:#14100f; }
+  .goal::after { content:"✦"; color:#e01b24; font-size:calc(var(--cs)*.5); text-shadow:0 0 8px rgba(224,27,36,.8); }
+  .box { background:linear-gradient(135deg,#6b4a1f,#3d2810); border:2px solid #8a6428; color:#ffd98a; }
+  .box.on { background:linear-gradient(135deg,#7a0d14,#4a0508); border-color:#e01b24; color:#ffb3b3; box-shadow:0 0 10px rgba(224,27,36,.6); }
+  .player { color:#fff; text-shadow:0 0 8px #fff; }
+  #msg { min-height:22px; color:#ff8080; font-size:14px; margin:10px 0 4px; letter-spacing:1px; text-align:center; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin:8px 0; }
+  button { background:#1c0a0a; color:#ffb3b3; border:1px solid #7a1218; padding:9px 16px; font-family:inherit; font-size:14px; cursor:pointer; letter-spacing:1px; }
+  button:active { background:#4a0508; }
+  button:disabled { opacity:.35; }
+  #dpad { display:grid; grid-template-columns:repeat(3,56px); grid-template-rows:repeat(3,56px); gap:4px; margin-top:10px; }
+  #dpad button { font-size:20px; padding:0; }
+  #levels { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:14px; max-width:520px; }
+  #levels button { padding:6px 10px; font-size:12px; }
+  #levels button.cur { background:#7a1218; color:#fff; }
+  #levels button.done { border-color:#e01b24; color:#ff8080; }
+  .rules { max-width:520px; font-size:12px; color:#9a8282; line-height:1.7; margin-top:16px; border-top:1px solid #33100f; padding-top:10px; }
+  #winOverlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.88); z-index:10; align-items:center; justify-content:center; }
+  #winCard { background:#120607; border:2px solid #e01b24; padding:28px 34px; text-align:center; box-shadow:0 0 40px rgba(224,27,36,.5); max-width:90vw; }
+  #winCard .grade { font-size:64px; color:#e01b24; text-shadow:0 0 20px rgba(224,27,36,.8); }
+  #winCard p { margin:8px 0; font-size:14px; }
+</style>
+</head>
+<body>
+<h1>推箱子 · 地狱难度</h1>
+<div class="sub">SOKOBAN HELL — 普通人止步</div>
+<div id="levelName"></div>
+<div id="hud">
+  <span>步数 <b id="moves">0</b></span>
+  <span>推箱 <b id="pushes">0</b></span>
+  <span>地狱标准 <b id="par">0</b> 推</span>
+  <span>用时 <b id="time">0:00</b></span>
+  <span>撤销剩余 <b id="undos">3</b></span>
+  <span>死亡 <b id="deaths">0</b></span>
+</div>
+<div id="boardWrap"><div id="board"></div></div>
+<div id="msg"></div>
+<div class="btns">
+  <button id="undoBtn">撤销</button>
+  <button id="restartBtn">重开（死亡+1）</button>
+  <button id="prevBtn">上一关</button>
+  <button id="nextBtn">下一关</button>
+</div>
+<div id="dpad">
+  <span></span><button data-dir="0,-1">▲</button><span></span>
+  <button data-dir="-1,0">◀</button><span></span><button data-dir="1,0">▶</button>
+  <span></span><button data-dir="0,1">▼</button><span></span>
+</div>
+<div id="levels"></div>
+<div class="rules">
+  <b style="color:#ff8080">地狱规则：</b>把所有箱子推到红色 ✦ 目标点上。箱子只能推、不能拉，一次只能推一个。推错一步可能万劫不复——每关只有 <b>3 次撤销</b>，用完只能重开，重开记一次死亡。评级按推箱次数与地狱标准（最优解）对比：S ≤ 1.1 倍，A ≤ 1.5 倍，B ≤ 2.2 倍，其余 C。键盘方向键 / WASD 移动，手机可滑动或点方向键。进度自动保存。
+</div>
+<div id="winOverlay"><div id="winCard">
+  <div style="letter-spacing:3px;color:#ffb3b3">关卡征服</div>
+  <div class="grade" id="grade">S</div>
+  <p id="winStats"></p>
+  <div class="btns"><button id="winNext">下一关</button><button id="winReplay">重玩本关</button><button id="winClose">关闭</button></div>
+</div></div>
+<script>
+const LEVELS = [{"map": "#############\n# .  .  .   #\n# #  #  #   #\n# $  $  $   #\n#           #\n#     @     #\n#############", "par": 12}, {"map": "#############\n#     #     #\n# $   #   . #\n#     #     #\n##  #####  ##\n#           #\n#     @     #\n##  #####  ##\n#     #     #\n# .   #   $ #\n#     #     #\n#############", "par": 14}, {"map": "#############\n#     .     #\n#     #     #\n# $   #   $ #\n#  ##   ##  #\n# .  #@#  . #\n#  ##   ##  #\n# $   #   $ #\n#     #     #\n#     .     #\n#############", "par": 16}, {"map": "###############\n# . . . . .   #\n# # # # # #   #\n# $ $ $ $ $   #\n#             #\n#      @      #\n###############", "par": 20}, {"map": "###########\n#     #   #\n# $   # . #\n# $     . #\n# @   # . #\n# $   #   #\n#     #   #\n###########", "par": 25}, {"map": "##############\n#            #\n# $ $ $      #\n#  ########  #\n#  #      #  #\n#  #  @   #  #\n#  #      #  #\n#  ##    ##  #\n#            #\n# . . .      #\n##############", "par": 33}, {"map": "###############\n#             #\n# $           #\n### ########  #\n#             #\n#             #\n# ######### ###\n#        #  . #\n# $        . #\n# $      #  . #\n#  @     #    #\n###############", "par": 36}, {"map": "############\n#      #   #\n# $    #  .#\n#  $   #  .#\n# $  @    .#\n#  $   #  .#\n#      #   #\n############", "par": 38}, {"map": "#############\n#           #\n#          .#\n#         ###\n#        .  #\n#       ### #\n#      .    #\n#     ###   #\n#    .      #\n#   ###     #\n# $ $ $ $   #\n#  @        #\n#############", "par": 42}, {"map": "##############\n#            #\n#          $ #\n#  ###########\n#            #\n#            #\n###########  #\n# $          #\n#            #\n#  ###########\n# .        . #\n#  @         #\n##############", "par": 65}, {"map": "##############\n#            #\n#        $ $ #\n#  ###########\n#            #\n#            #\n###########  #\n#            #\n#            #\n#  ###########\n# .        . #\n#  @         #\n##############", "par": 77}, {"map": "##############\n#            #\n#        $ $ #\n#  ###########\n#            #\n#            #\n###########  #\n# $          #\n#            #\n#  ###########\n# .   .    . #\n#  @         #\n##############", "par": 102}];
+const NAMES = ["初入地狱门","叹息之墙","无人生还","血色长廊","审判之庭","亡者迷宫","绝望深渊","炼狱回廊","恶魔的棋盘","永恒囚笼","地狱最深处","终极审判"];
+let cur = 0, grid=[], player={x:0,y:0}, boxes=new Set(), goals=new Set(), walls=new Set();
+let moves=0, pushes=0, undosLeft=3, history=[], timer=null, seconds=0, started=false;
+let progress = JSON.parse(localStorage.getItem("sokoban-hell")||"{}");
+const $=id=>document.getElementById(id);
+const key=(x,y)=>x+","+y;
+function loadLevel(i){
+  cur=i; const lv=LEVELS[i];
+  const rows=lv.map.trim().split("\n");
+  walls=new Set(); goals=new Set(); boxes=new Set();
+  rows.forEach((r,y)=>{ [...r].forEach((ch,x)=>{
+    if(ch==="#") walls.add(key(x,y));
+    if(ch==="."||ch==="*"||ch==="+") goals.add(key(x,y));
+    if(ch==="$"||ch==="*") boxes.add(key(x,y));
+    if(ch==="@"||ch==="+") player={x,y};
+  });});
+  moves=0; pushes=0; undosLeft=3; history=[]; seconds=0; started=false;
+  clearInterval(timer); $("time").textContent="0:00";
+  $("levelName").textContent="第 "+(i+1)+" 关 · "+NAMES[i];
+  $("par").textContent=lv.par;
+  $("msg").textContent="地狱标准 "+lv.par+" 推。错一步，万劫不复。";
+  renderLevels(); render();
+}
+function render(){
+  const rows=LEVELS[cur].map.trim().split("\n");
+  const W=Math.max(...rows.map(r=>r.length)), H=rows.length;
+  const cs=Math.max(20, Math.min(38, Math.floor(Math.min(window.innerWidth-40,520)/W)));
+  document.documentElement.style.setProperty("--cs",cs+"px");
+  const b=$("board"); b.style.gridTemplateColumns="repeat("+W+","+cs+"px)"; b.innerHTML="";
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){
+    const d=document.createElement("div"); const k=key(x,y);
+    if(walls.has(k)){ d.className="cell wall"; }
+    else {
+      d.className="cell "+(goals.has(k)?"goal":"floor");
+      if(boxes.has(k)){ d.classList.add("box"); if(goals.has(k)) d.classList.add("on"); d.textContent="▣"; }
+      else if(player.x===x&&player.y===y){ d.classList.add("player"); d.textContent="☠"; }
+    }
+    b.appendChild(d);
+  }
+  $("moves").textContent=moves; $("pushes").textContent=pushes; $("undos").textContent=undosLeft;
+  $("deaths").textContent=(progress.deaths||0);
+  $("undoBtn").disabled = undosLeft<=0 || history.length===0;
+}
+function startTimer(){ if(started) return; started=true; timer=setInterval(()=>{ seconds++; $("time").textContent=Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0"); },1000); }
+function move(dx,dy){
+  const nx=player.x+dx, ny=player.y+dy, nk=key(nx,ny);
+  if(walls.has(nk)) return;
+  let pushed=false;
+  if(boxes.has(nk)){
+    const bx=nx+dx, by=ny+dy, bk=key(bx,by);
+    if(walls.has(bk)||boxes.has(bk)) { $("msg").textContent="推不动。地狱不会同情你。"; return; }
+    history.push({player:{...player}, boxes:new Set(boxes), moves, pushes});
+    boxes.delete(nk); boxes.add(bk); pushed=true; pushes++;
+  } else {
+    history.push({player:{...player}, boxes:new Set(boxes), moves, pushes});
+  }
+  player={x:nx,y:ny}; moves++; startTimer(); render();
+  if([...goals].every(g=>boxes.has(g))) win();
+  else if(pushed) checkDead();
+}
+function checkDead(){
+  // simple dead-end warning: box in corner not on goal
+  for(const bk of boxes){
+    if(goals.has(bk)) continue;
+    const [x,y]=bk.split(",").map(Number);
+    const up=walls.has(key(x,y-1)), dn=walls.has(key(x,y+1)), lf=walls.has(key(x-1,y)), rt=walls.has(key(x+1,y));
+    if((up||dn)&&(lf||rt)){ $("msg").textContent="⚠ 有箱子卡死在角落！撤销或重开吧。"; return; }
+  }
+}
+function win(){
+  clearInterval(timer);
+  const par=LEVELS[cur].par, ratio=pushes/par;
+  const grade = ratio<=1.1?"S":ratio<=1.5?"A":ratio<=2.2?"B":"C";
+  progress.done=progress.done||{}; 
+  const prev=progress.done[cur];
+  if(!prev || pushes<prev.pushes) progress.done[cur]={grade,pushes,moves,seconds};
+  progress.unlocked=Math.max(progress.unlocked||0, cur+1);
+  localStorage.setItem("sokoban-hell",JSON.stringify(progress));
+  $("grade").textContent=grade;
+  $("winStats").textContent="推箱 "+pushes+"（地狱标准 "+par+"）· 步数 "+moves+" · 用时 "+$("time").textContent+" · 死亡 "+(progress.deaths||0);
+  $("winOverlay").style.display="flex";
+  renderLevels();
+}
+function undo(){
+  if(undosLeft<=0||!history.length) return;
+  const h=history.pop(); player=h.player; boxes=h.boxes; moves=h.moves; pushes=h.pushes; undosLeft--;
+  $("msg").textContent="撤销成功。剩余 "+undosLeft+" 次，珍惜。"; render();
+}
+function restart(){
+  progress.deaths=(progress.deaths||0)+1; localStorage.setItem("sokoban-hell",JSON.stringify(progress));
+  loadLevel(cur); $("msg").textContent="你死了。死亡次数 "+progress.deaths+"。再来。";
+}
+function renderLevels(){
+  const c=$("levels"); c.innerHTML="";
+  LEVELS.forEach((lv,i)=>{
+    const b=document.createElement("button");
+    const unlocked=i<=(progress.unlocked||0);
+    b.textContent=(i+1)+(progress.done&&progress.done[i]?" "+progress.done[i].grade:"");
+    if(i===cur) b.className="cur"; else if(progress.done&&progress.done[i]) b.className="done";
+    b.disabled=!unlocked;
+    b.onclick=()=>loadLevel(i);
+    c.appendChild(b);
+  });
+}
+document.addEventListener("keydown",e=>{
+  const m={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],W:[0,-1],S:[0,1],A:[-1,0],D:[1,0]};
+  if(m[e.key]){ e.preventDefault(); move(...m[e.key]); }
+  if(e.key==="z"||e.key==="Z") undo();
+  if(e.key==="r"||e.key==="R") restart();
+});
+document.querySelectorAll("#dpad button").forEach(b=>b.addEventListener("click",()=>{ const [dx,dy]=b.dataset.dir.split(",").map(Number); move(dx,dy); }));
+let ts=null;
+document.addEventListener("touchstart",e=>{ ts=e.touches[0]; },{passive:true});
+document.addEventListener("touchend",e=>{
+  if(!ts) return; const t=e.changedTouches[0], dx=t.clientX-ts.clientX, dy=t.clientY-ts.clientY;
+  if(Math.max(Math.abs(dx),Math.abs(dy))>24){ if(Math.abs(dx)>Math.abs(dy)) move(dx>0?1:-1,0); else move(0,dy>0?1:-1); }
+  ts=null;
+},{passive:true});
+$("undoBtn").onclick=undo; $("restartBtn").onclick=restart;
+$("prevBtn").onclick=()=>{ if(cur>0) loadLevel(cur-1); };
+$("nextBtn").onclick=()=>{ if(cur<LEVELS.length-1 && cur<(progress.unlocked||0)) loadLevel(cur+1); };
+$("winNext").onclick=()=>{ $("winOverlay").style.display="none"; if(cur<LEVELS.length-1) loadLevel(cur+1); };
+$("winReplay").onclick=()=>{ $("winOverlay").style.display="none"; loadLevel(cur); };
+$("winClose").onclick=()=>{ $("winOverlay").style.display="none"; };
+window.addEventListener("resize",render);
+loadLevel(Math.min(progress.unlocked||0, LEVELS.length-1));
+</script>
+</body>
+</html>
